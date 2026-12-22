@@ -68,6 +68,7 @@ dialog{width:min(900px,95vw);border:1px solid var(--line);border-radius:8px}
  <label>Label<select id="col"><option value="0">Kiri</option><option value="1">Tengah</option><option value="2">Kanan</option></select></label>
  <button data-m="-1,0" aria-label="Geser ke kiri">◀</button><button data-m="1,0" aria-label="Geser ke kanan">▶</button>
  <button data-m="0,-1" aria-label="Geser ke atas">▲</button><button data-m="0,1" aria-label="Geser ke bawah">▼</button>
+ <button id="samakan">Samakan dengan label tengah</button>
  <span><input type="checkbox" id="all"> Terapkan ke ketiga label</span>
 </div>
 <div class="row">
@@ -98,6 +99,9 @@ dialog{width:min(900px,95vw);border:1px solid var(--line);border-radius:8px}
 <h2>Pilih printer komputer (QZ Tray)</h2>
 <p>Pasang dan jalankan QZ Tray (unduh di qz.io/download), lalu klik Cari printer. Jika muncul permintaan izin, pilih Allow.</p>
 <div class="row"><button id="qzFind">Cari printer</button><label>Printer<select id="qzList"><option value="">Belum dicari</option></select></label><button class="main" id="qzPrint">Tinjau dan cetak ke printer ini</button></div>
+<div class="row"><span><input type="checkbox" id="raw" checked> Mode tajam untuk printer TSC</span>
+<label>Kegelapan (0–15)<input id="dens" type="number" min="0" max="15" value="10"></label>
+<label>Kecepatan (2–4)<input id="speed" type="number" min="2" max="4" value="2"></label></div>
 <div id="qzMsg" role="status"></div>
 </main>
 <dialog id="rev"><h2>Tinjau sebelum cetak</h2><div id="revInfo"></div><div id="revBody"></div>
@@ -3006,6 +3010,20 @@ function code128(t){
   const sum=v.reduce((s,x,i)=>s+x*(i||1),0)%103;
   return [...v,sum,106].map(x=>P[x]).join("");
 }
+// EAN-13: lebih ramping, dipakai bila kode 13 digit valid
+const EL="0001101 0011001 0010011 0111101 0100011 0110001 0101111 0111011 0110111 0001011".split(" ");
+const EP="LLLLLL LLGLGG LLGGLG LLGGGL LGLLGG LGGLLG LGGGLL LGLGLG LGLGGL LGGLGL".split(" ");
+function modules(t){
+  if(/^\d{13}$/.test(t)&&(10-[...t.slice(0,12)].reduce((a,d,i)=>a+d*(i%2?3:1),0)%10)%10==t[12]){
+    const R=d=>[...EL[d]].map(b=>1-b).join("");
+    let out="101";
+    for(let i=1;i<=6;i++)out+=EP[t[0]][i-1]==="L"?EL[t[i]]:[...R(t[i])].reverse().join("");
+    out+="01010";
+    for(let i=7;i<=12;i++)out+=R(t[i]);
+    return out+"101";
+  }
+  return [...code128(t)].map((w,i)=>(i%2?"0":"1").repeat(+w)).join("");
+}
 const rp=h=>"Rp "+Number(h||0).toLocaleString("id-ID");
 
 const NAMES={nama:"Nama barang",barcode:"Barcode",sku:"SKU",angka:"Angka barcode",harga:"Harga"};
@@ -3026,11 +3044,13 @@ function draw(it,k,col=0){
   for(const key in NAMES){
     const e=L[key];if(!e.on)continue;
     if(key==="barcode"){
-      const bars=code128(it.kode||it.sku),total=[...bars].reduce((a,b)=>a+ +b,0);
+      const bits=modules(it.kode||it.sku),total=bits.length;
       const mod=Math.max(1,Math.floor(e.w*k/total));
+      // selalu sisakan 1 mm di kiri dan kanan
       let x=Math.round(e.x*k-total*mod/2);
-      c.thin=mod<2*Math.floor(k/8);c.over=x<0||x+total*mod>c.width;
-      [...bars].forEach((w,i)=>{if(i%2===0)g.fillRect(x,Math.round(e.y*k),w*mod,Math.round(e.h*k));x+=w*mod});
+      x=Math.max(k,Math.min(x,c.width-k-total*mod));
+      c.thin=mod<2*Math.floor(k/8);c.over=total*mod>c.width-2*k;
+      [...bits].forEach((b,i)=>{if(b==="1")g.fillRect(x+i*mod,Math.round(e.y*k),mod,Math.round(e.h*k))});
     }else if(key==="nama"){
       // ruang nama = sampai tepat di atas barcode
       const b=L.barcode,area=(b.on&&b.y>e.y?Math.max(e.h,b.y-e.y-.2):e.h)*k,maxW=e.w*k;
@@ -3225,14 +3245,22 @@ $("qzPrint").onclick=()=>$("qzList").value?review(printQz):qzSay("Cari dan pilih
 async function printQz(){
   try{
     await qzConnect();
-    const k=8,ox=+$("ox").value||0,oy=+$("oy").value||0;
-    const data=rows().map(r=>{
-      const c=document.createElement("canvas");c.width=108*k;c.height=15*k;
-      const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);
-      r.forEach((it,i)=>g.drawImage(draw(it,k,i),Math.round((1.5+i*36+ox)*k),Math.round(oy*k)));
-      return {type:"pixel",format:"image",flavor:"base64",data:c.toDataURL().split(",")[1]};
-    });
-    const cfg=qz.configs.create($("qzList").value,{units:"mm",size:{width:108,height:15},margins:0,interpolation:"nearest-neighbor",colorType:"blackwhite",scaleContent:true});
+    const raw=$("raw").checked,ox=+$("ox").value||0,oy=+$("oy").value||0,data=[];
+    const cmd=t=>data.push({type:"raw",format:"command",flavor:"plain",data:t});
+    if(raw)cmd(`SIZE 108 mm,15 mm\r\nGAP ${+$("gap").value} mm,0\r\nDENSITY ${+$("dens").value}\r\nSPEED ${+$("speed").value}\r\nDIRECTION 1\r\n`);
+    for(const r of rows()){
+      const c=document.createElement("canvas");c.width=864;c.height=120;
+      const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,864,120);
+      r.forEach((it,i)=>g.drawImage(draw(it,8,i),Math.round((1.5+i*36+ox)*8),Math.round(oy*8)));
+      if(!raw){data.push({type:"pixel",format:"image",flavor:"base64",data:c.toDataURL().split(",")[1]});continue}
+      const px=g.getImageData(0,0,864,120).data,bytes=new Uint8Array(108*120).fill(255);
+      for(let i=0;i<864*120;i++)if(px[i*4]<140)bytes[i>>3]&=~(128>>(i%8));
+      let bin="";for(const b of bytes)bin+=String.fromCharCode(b);
+      cmd("CLS\r\nBITMAP 0,0,108,120,0,");
+      data.push({type:"raw",format:"command",flavor:"base64",data:btoa(bin)});
+      cmd("\r\nPRINT 1,1\r\n");
+    }
+    const cfg=qz.configs.create($("qzList").value,raw?{}:{units:"mm",size:{width:108,height:15},margins:0,interpolation:"nearest-neighbor",colorType:"blackwhite",scaleContent:true});
     await qz.print(cfg,data);
     qzSay("Data terkirim ke printer.");
   }catch(e){qzSay("Gagal mencetak: "+e.message)}
@@ -3244,7 +3272,10 @@ const q=v=>Math.round(v*4)/4;
 const sasaran=()=>$("all").checked?[0,1,2]:[col()];
 function geser(dx,dy){
   const key=$("el").value;
-  sasaran().forEach(i=>(key==="semua"?Object.values(T[i]):[T[i][key]]).forEach(e=>{e.x=q(e.x+dx);e.y=q(e.y+dy)}));
+  sasaran().forEach(i=>(key==="semua"?Object.values(T[i]):[T[i][key]]).forEach(e=>{
+    e.x=q(Math.min(Math.max(16.5,33-e.w/2),Math.max(Math.min(16.5,e.w/2),e.x+dx)));
+    e.y=q(Math.min(15-e.h,Math.max(0,e.y+dy)));
+  }));
 }
 const selesai=()=>{saveT();fields();render()};
 $("el").onchange=$("col").onchange=()=>{fields();editor()};
@@ -3259,6 +3290,7 @@ $("ed").onkeydown=ev=>{
   const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[ev.key];
   if(d){ev.preventDefault();geser(d[0]*.25,d[1]*.25);selesai()}
 };
+$("samakan").onclick=()=>{T=[0,1,2].map(()=>structuredClone(T[1]));selesai()};
 $("reset").onclick=()=>{T=tiga(null);selesai()};
 let drag;
 const pos=ev=>({x:ev.offsetX/$("ed").clientWidth*108,y:ev.offsetY/$("ed").clientHeight*15});

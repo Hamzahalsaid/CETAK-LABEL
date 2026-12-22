@@ -26,7 +26,7 @@ td input{width:70px}
 #print{display:none}
 #adm label{margin-bottom:8px}
 #aCss,#aJs{height:260px;font:12px monospace;white-space:pre}
-#ed{width:100%;max-width:660px;background:#fff;border:1px solid var(--line);touch-action:none;cursor:move}
+#ed{width:100%;background:#fff;border:1px solid var(--line);touch-action:none;cursor:move}
 dialog{width:min(900px,95vw);border:1px solid var(--line);border-radius:8px}
 #revBody{max-height:55vh;overflow:auto;background:#cfe5e1;padding:6px;margin:8px 0}
 @media print{
@@ -62,8 +62,14 @@ dialog{width:min(900px,95vw);border:1px solid var(--line);border-radius:8px}
 <div class="scroll"><table><thead><tr><th>SKU</th><th>Nama</th><th>Barcode</th><th>Harga</th><th>Jumlah</th><th></th></tr></thead><tbody id="list"></tbody></table></div>
 
 <h2>Template label</h2>
-<p>Pilih bagian, lalu geser langsung di label atau ubah angkanya (mm).</p>
-<canvas id="ed"></canvas>
+<p>Klik bagian pada salah satu dari 3 label, lalu seret, pakai tombol panah, atau ubah angkanya (mm). Margin antar label tetap.</p>
+<canvas id="ed" tabindex="0"></canvas>
+<div class="row">
+ <label>Label<select id="col"><option value="0">Kiri</option><option value="1">Tengah</option><option value="2">Kanan</option></select></label>
+ <button data-m="-1,0" aria-label="Geser ke kiri">◀</button><button data-m="1,0" aria-label="Geser ke kanan">▶</button>
+ <button data-m="0,-1" aria-label="Geser ke atas">▲</button><button data-m="0,1" aria-label="Geser ke bawah">▼</button>
+ <span><input type="checkbox" id="all"> Terapkan ke ketiga label</span>
+</div>
 <div class="row">
  <label>Bagian<select id="el"></select></label>
  <label>Posisi tengah X<input id="tx" type="number" step="0.25"></label>
@@ -3003,12 +3009,14 @@ function code128(t){
 const rp=h=>"Rp "+Number(h||0).toLocaleString("id-ID");
 
 const NAMES={nama:"Nama barang",barcode:"Barcode",sku:"SKU",angka:"Angka barcode",harga:"Harga"};
-const DEF={nama:{x:16.5,y:.5,h:2.25,w:32,on:1},barcode:{x:16.5,y:4.3,h:5,w:31,on:1},sku:{x:8.5,y:9.5,h:1.9,w:15,on:1},angka:{x:24.5,y:9.5,h:1.9,w:15,on:1},harga:{x:16.5,y:11.6,h:3,w:32,on:1}};
-let T=structuredClone(DEF);
-try{Object.assign(T,JSON.parse(localStorage.getItem("label-template")))}catch(e){}
+const DEF={nama:{x:16.5,y:.5,h:2.25,w:32,on:1},barcode:{x:16.5,y:3.25,h:6,w:31,on:1},sku:{x:6,y:12,h:1.9,w:12,on:1},angka:{x:16,y:9.5,h:1.9,w:17,on:1},harga:{x:24,y:11.25,h:3,w:18,on:1}};
+const tiga=o=>[0,1,2].map(i=>({...structuredClone(DEF),...structuredClone((Array.isArray(o)?o[i]:o)||{})}));
+let T=tiga(null);
+try{T=tiga(JSON.parse(localStorage.getItem("label-template-2")))}catch(e){}
 
 // k = titik per mm (8 = 203 dpi)
-function draw(it,k){
+function draw(it,k,col=0){
+  const L=T[col];
   const c=document.createElement("canvas");
   c.width=33*k;c.height=15*k;
   const g=c.getContext("2d");
@@ -3016,7 +3024,7 @@ function draw(it,k){
   g.fillStyle="#000";g.textAlign="center";g.textBaseline="top";
   const val={nama:it.nama,sku:it.sku,angka:it.kode||it.sku,harga:rp(it.harga)};
   for(const key in NAMES){
-    const e=T[key];if(!e.on)continue;
+    const e=L[key];if(!e.on)continue;
     if(key==="barcode"){
       const bars=code128(it.kode||it.sku),total=[...bars].reduce((a,b)=>a+ +b,0);
       const mod=Math.max(1,Math.floor(e.w*k/total));
@@ -3025,7 +3033,7 @@ function draw(it,k){
       [...bars].forEach((w,i)=>{if(i%2===0)g.fillRect(x,Math.round(e.y*k),w*mod,Math.round(e.h*k));x+=w*mod});
     }else if(key==="nama"){
       // ruang nama = sampai tepat di atas barcode
-      const b=T.barcode,area=(b.on&&b.y>e.y?Math.max(e.h,b.y-e.y-.2):e.h)*k,maxW=e.w*k;
+      const b=L.barcode,area=(b.on&&b.y>e.y?Math.max(e.h,b.y-e.y-.2):e.h)*k,maxW=e.w*k;
       const words=String(it.nama).split(/\s+/).filter(Boolean);
       let size=e.h*k,lines;
       for(;;size-=.5){
@@ -3042,28 +3050,33 @@ function draw(it,k){
     }else{
       let t=val[key];
       g.font=`${key==="harga"?"bold ":""}${e.h*k}px Arial`;
-      while(t.length>1&&g.measureText(t).width>e.w*k)t=t.slice(0,-1);
+      while(key!=="harga"&&t.length>1&&g.measureText(t).width>e.w*k)t=t.slice(0,-1);
       if(t!==val[key])c.cut=true;
-      g.fillText(t,e.x*k,e.y*k);
+      g.fillText(t,e.x*k,e.y*k,e.w*k);
     }
   }
   return c;
 }
 
 const sample={sku:"SKU001",nama:"Contoh nama barang",kode:"8991234567890",harga:"25000"};
+const col=()=>+$("col").value,kiri=i=>1.5+i*36;
 function editor(){
-  const c=$("ed"),g=c.getContext("2d"),e=T[$("el").value];
-  c.width=660;c.height=300;
-  g.drawImage(draw(items[0]||sample,20),0,0);
-  g.strokeStyle="#e0522f";g.lineWidth=2;g.setLineDash([6,4]);
-  g.strokeRect((e.x-e.w/2)*20,e.y*20,e.w*20,e.h*20);
+  const c=$("ed"),g=c.getContext("2d"),key=$("el").value;
+  c.width=2160;c.height=300;
+  g.fillStyle="#cfe5e1";g.fillRect(0,0,2160,300);
+  [0,1,2].forEach(i=>g.drawImage(draw(items[0]||sample,20,i),kiri(i)*20,0));
+  g.strokeStyle="#e0522f";g.lineWidth=4;g.setLineDash([12,8]);
+  const e=T[col()][key];
+  if(e)g.strokeRect((kiri(col())+e.x-e.w/2)*20,e.y*20,e.w*20,e.h*20);
+  else g.strokeRect(kiri(col())*20+2,2,656,296);
 }
 function fields(){
-  const e=T[$("el").value];
-  $("tx").value=e.x;$("ty").value=e.y;$("th").value=e.h;$("tw").value=e.w;$("ton").value=e.on?"1":"";
+  const e=T[col()][$("el").value];
+  ["tx","ty","th","tw","ton"].forEach(id=>$(id).disabled=!e);
+  $("tx").value=e?e.x:"";$("ty").value=e?e.y:"";$("th").value=e?e.h:"";$("tw").value=e?e.w:"";$("ton").value=!e||e.on?"1":"";
 }
 function saveT(){
-  try{localStorage.setItem("label-template",JSON.stringify(T))}catch(e){}
+  try{localStorage.setItem("label-template-2",JSON.stringify(T))}catch(e){}
 }
 function rows(){
   const all=items.flatMap(it=>Array(it.qty).fill(it)),out=[];
@@ -3088,10 +3101,10 @@ function render(){
   $("preview").textContent="";
   rows().slice(0,30).forEach(r=>{
     const div=document.createElement("div");div.className="strip";
-    r.forEach(it=>div.append(draw(it,8)));
+    r.forEach((it,i)=>div.append(draw(it,8,i)));
     $("preview").append(div);
   });
-  const bad=items.filter(it=>{const c=draw(it,8);return c.thin||c.over}).map(it=>it.sku);
+  const bad=items.filter(it=>[0,1,2].some(i=>{const c=draw(it,8,i);return c.thin||c.over})).map(it=>it.sku);
   editor();
   say(`${rows().length} baris label.`+(bad.length?` Barcode terlalu panjang/tipis, tes scan dulu: ${bad.join(", ")}`:""));
 }
@@ -3142,8 +3155,8 @@ let go;
 function review(fn){
   if(!items.length)return say("Daftar cetak masih kosong.");
   go=fn;$("revBody").textContent="";
-  rows().forEach(r=>{const d=document.createElement("div");d.className="strip";r.forEach(it=>d.append(draw(it,8)));$("revBody").append(d)});
-  const warn=items.map(it=>{const c=draw(it,8),m=[];if(c.cut)m.push("teks terpotong");if(c.small)m.push("huruf nama sangat kecil");if(c.thin)m.push("barcode tipis");if(c.over)m.push("barcode keluar label");if(!+it.harga)m.push("harga kosong");return m.length?`${it.sku}: ${m.join(", ")}`:""}).filter(Boolean);
+  rows().forEach(r=>{const d=document.createElement("div");d.className="strip";r.forEach((it,i)=>d.append(draw(it,8,i)));$("revBody").append(d)});
+  const warn=items.map(it=>{const cs=[0,1,2].map(i=>draw(it,8,i)),ada=f=>cs.some(c=>c[f]),m=[];if(ada("cut"))m.push("teks terpotong");if(ada("small"))m.push("huruf nama sangat kecil");if(ada("thin"))m.push("barcode tipis");if(ada("over"))m.push("barcode keluar label");if(!+it.harga)m.push("harga kosong");return m.length?`${it.sku}: ${m.join(", ")}`:""}).filter(Boolean);
   $("revInfo").textContent=`${items.length} barang, ${items.reduce((a,i)=>a+i.qty,0)} label, ${rows().length} baris. `+(warn.length?"Periksa: "+warn.join("; "):"Tidak ada peringatan.");
   $("rev").showModal();
 }
@@ -3156,7 +3169,7 @@ async function printSystem(){
   $("print").textContent="";
   rows().forEach(r=>{
     const p=document.createElement("div");p.className="page";
-    r.forEach((it,i)=>{const im=new Image();im.src=draw(it,24).toDataURL();im.style.left=(1.5+i*36)+"mm";p.append(im)});
+    r.forEach((it,i)=>{const im=new Image();im.src=draw(it,24,i).toDataURL();im.style.left=(1.5+i*36)+"mm";p.append(im)});
     $("print").append(p);
   });
   await Promise.all([...$("print").querySelectorAll("img")].map(i=>i.decode()));
@@ -3176,7 +3189,7 @@ async function printDirect(){
     for(const r of rows()){
       const c=document.createElement("canvas");c.width=864;c.height=120;
       const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,864,120);
-      r.forEach((it,i)=>g.drawImage(draw(it,8),12+i*288,0));
+      r.forEach((it,i)=>g.drawImage(draw(it,8,i),12+i*288,0));
       const px=g.getImageData(0,0,864,120).data,bits=new Uint8Array(108*120).fill(255);
       for(let i=0;i<864*120;i++)if(px[i*4]<140)bits[i>>3]&=~(128>>(i%8));
       await w.write(enc.encode(`SIZE 108 mm,15 mm\r\nGAP ${+$("gap").value} mm,0\r\nDIRECTION 1\r\nCLS\r\nBITMAP ${Math.max(0,n($("ox").value))},${Math.max(0,n($("oy").value))},108,120,0,`));
@@ -3216,7 +3229,7 @@ async function printQz(){
     const data=rows().map(r=>{
       const c=document.createElement("canvas");c.width=108*k;c.height=15*k;
       const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);
-      r.forEach((it,i)=>g.drawImage(draw(it,k),(1.5+i*36+ox)*k,oy*k));
+      r.forEach((it,i)=>g.drawImage(draw(it,k,i),Math.round((1.5+i*36+ox)*k),Math.round(oy*k)));
       return {type:"pixel",format:"image",flavor:"base64",data:c.toDataURL().split(",")[1]};
     });
     const cfg=qz.configs.create($("qzList").value,{units:"mm",size:{width:108,height:15},margins:0,interpolation:"nearest-neighbor",colorType:"blackwhite",scaleContent:true});
@@ -3226,30 +3239,45 @@ async function printQz(){
 }
 
 for(const k in NAMES)$("el").add(new Option(NAMES[k],k));
-$("el").onchange=()=>{fields();editor()};
+$("el").add(new Option("Semua isi label","semua"));
+const q=v=>Math.round(v*4)/4;
+const sasaran=()=>$("all").checked?[0,1,2]:[col()];
+function geser(dx,dy){
+  const key=$("el").value;
+  sasaran().forEach(i=>(key==="semua"?Object.values(T[i]):[T[i][key]]).forEach(e=>{e.x=q(e.x+dx);e.y=q(e.y+dy)}));
+}
+const selesai=()=>{saveT();fields();render()};
+$("el").onchange=$("col").onchange=()=>{fields();editor()};
 ["tx","ty","th","tw","ton"].forEach(id=>$(id).onchange=()=>{
-  const e=T[$("el").value],v=$(id).value;
-  if(id==="ton")e.on=v?1:0;
-  else if(v!=="")e[{tx:"x",ty:"y",th:"h",tw:"w"}[id]]=+v;
-  saveT();render();
+  const key=$("el").value,v=$(id).value;
+  if(id!=="ton"&&v==="")return;
+  sasaran().forEach(i=>{if(id==="ton")T[i][key].on=v?1:0;else T[i][key][{tx:"x",ty:"y",th:"h",tw:"w"}[id]]=+v});
+  selesai();
 });
-$("reset").onclick=()=>{T=structuredClone(DEF);saveT();fields();render()};
+document.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{const [x,y]=b.dataset.m.split(",");geser(x*.25,y*.25);selesai()});
+$("ed").onkeydown=ev=>{
+  const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[ev.key];
+  if(d){ev.preventDefault();geser(d[0]*.25,d[1]*.25);selesai()}
+};
+$("reset").onclick=()=>{T=tiga(null);selesai()};
 let drag;
-const pos=ev=>({x:ev.offsetX/$("ed").clientWidth*33,y:ev.offsetY/$("ed").clientHeight*15});
+const pos=ev=>({x:ev.offsetX/$("ed").clientWidth*108,y:ev.offsetY/$("ed").clientHeight*15});
 $("ed").onpointerdown=ev=>{
-  const p=pos(ev);
-  const hit=Object.keys(NAMES).find(k=>{const e=T[k];return e.on&&Math.abs(p.x-e.x)<=e.w/2&&p.y>=e.y&&p.y<=e.y+e.h});
-  if(!hit)return;
-  $("el").value=hit;fields();editor();
-  drag={dx:p.x-T[hit].x,dy:p.y-T[hit].y};$("ed").setPointerCapture(ev.pointerId);
+  const p=pos(ev),i=Math.min(2,Math.max(0,Math.floor(p.x/36)));
+  $("col").value=i;
+  if($("el").value!=="semua"){
+    const hit=Object.keys(NAMES).find(k=>{const e=T[i][k];return e.on&&Math.abs(p.x-kiri(i)-e.x)<=e.w/2&&p.y>=e.y&&p.y<=e.y+e.h});
+    if(hit)$("el").value=hit;else{fields();editor();return}
+  }
+  fields();editor();
+  drag=p;$("ed").setPointerCapture(ev.pointerId);
 };
 $("ed").onpointermove=ev=>{
   if(!drag)return;
-  const p=pos(ev),e=T[$("el").value],q=v=>Math.round(v*4)/4;
-  e.x=q(Math.min(33,Math.max(0,p.x-drag.dx)));e.y=q(Math.min(15-e.h,Math.max(0,p.y-drag.dy)));
-  fields();editor();
+  const p=pos(ev),dx=q(p.x-drag.x),dy=q(p.y-drag.y);
+  if(dx||dy){geser(dx,dy);drag={x:drag.x+dx,y:drag.y+dy};fields();editor()}
 };
-$("ed").onpointerup=$("ed").onpointercancel=()=>{if(drag){drag=null;saveT();render()}};
+$("ed").onpointerup=$("ed").onpointercancel=()=>{if(drag){drag=null;selesai()}};
 fields();
 render();
 </script>

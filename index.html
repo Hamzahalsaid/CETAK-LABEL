@@ -53,14 +53,19 @@ button{background:var(--blue)}button.main{background:var(--pink);border-color:va
 #status{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);background:#fff;padding:8px 16px;border-radius:20px;box-shadow:0 4px 14px #0003;z-index:5;max-width:90vw}
 #status:empty{display:none}
 dialog{border-radius:16px}
-.urut{display:flex;gap:8px;align-items:center;margin:4px 0}.urut span{flex:1}
+#uiList{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px;margin-bottom:12px;background:var(--blue);border-radius:14px}
+.blok{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:72px;padding:8px;text-align:center;background:#fff;border:2px dashed var(--pink);border-radius:12px;cursor:grab;touch-action:none;user-select:none}
+.blok.half{grid-column:span 1}.blok.angkat{opacity:.5}.blok button{font-size:12px;padding:3px 8px}
+.blok[data-z=atas]{box-shadow:0 -6px var(--ink)}.blok[data-z=bawah]{box-shadow:0 6px var(--ink)}
+.blok[data-z=kiri]{box-shadow:-6px 0 var(--ink)}.blok[data-z=kanan]{box-shadow:6px 0 var(--ink)}
+#ui{width:min(760px,95vw)}
 @media(max-width:700px){section.half{grid-column:1/-1}}
 @media print{body{background:#fff}main{display:none}#status{display:none}}
 </style>
 </head>
 <body>
 <main>
-<div class="top"><img id="logo" alt="Logo" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23f6c6d8'/%3E%3Cpath d='M14 18h4v28h-4zM22 18h2v28h-2zM28 18h6v28h-6zM38 18h2v28h-2zM44 18h6v28h-6z' fill='%233b3553'/%3E%3C/svg%3E"><h1>Cetak label stiker 33 × 15 mm, 3 kolom</h1><button id="uiBtn" class="noprint">Tampilan & tata letak</button></div>
+<div class="top"><img id="logo" alt="Logo" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23f6c6d8'/%3E%3Cpath d='M14 18h4v28h-4zM22 18h2v28h-2zM28 18h6v28h-6zM38 18h2v28h-2zM44 18h6v28h-6z' fill='%233b3553'/%3E%3C/svg%3E"><h1>Cetak label stiker 33 × 15 mm, 3 kolom</h1></div>
 
 <h2>Tambah barang</h2>
 <div class="row">
@@ -127,7 +132,7 @@ dialog{border-radius:16px}
 <dialog id="ui"><h3>Tampilan</h3>
 <div class="row"><label>Ganti logo<input type="file" id="uiLogo" accept="image/*"></label><button id="uiNoLogo">Logo awal</button></div>
 <div class="row"><label>Soft pink<input type="color" id="cPink"></label><label>Soft blue<input type="color" id="cBlue"></label><label>Warna teks<input type="color" id="cInk"></label></div>
-<h3>Tata letak</h3><p>▲ ▼ untuk memindahkan. "Setengah" membuat dua menu bisa bersebelahan.</p><div id="uiList"></div>
+<h3>Tata letak</h3><p>Seret blok ke posisi yang diinginkan. Lepas di tepi kiri atau kanan blok lain agar bersebelahan, atau di tengah atas/bawah agar berurutan.</p><div id="uiList"></div>
 <div class="row"><button id="uiReset">Kembalikan tampilan awal</button><button class="main" id="uiClose">Selesai</button></div></dialog>
 <dialog id="rev"><h2>Tinjau sebelum cetak</h2><div id="revInfo"></div><div id="revBody"></div>
 <div class="row"><button class="main" id="ok">Cetak sekarang</button><button id="no">Kembali</button></div></dialog>
@@ -3312,16 +3317,47 @@ setTimeout(()=>{
     urutan().forEach(i=>{main.append(secs[i]);secs[i].classList.toggle("half",U.half.includes(i))});
     $("cPink").value=U.pink;$("cBlue").value=U.blue;$("cInk").value=U.ink;
     $("uiList").textContent="";
-    urutan().forEach((i,pos)=>{
-      const row=document.createElement("div");row.className="urut";
-      const nama=document.createElement("span");nama.textContent=secs[i].querySelector("h2").textContent;row.append(nama);
-      const tombol=(t,fn,off)=>{const b=document.createElement("button");b.textContent=t;b.disabled=off;b.onclick=fn;row.append(b)};
-      const geser=d=>{const o=urutan();[o[pos],o[pos+d]]=[o[pos+d],o[pos]];U.order=o;simpan()};
-      tombol("▲",()=>geser(-1),pos===0);
-      tombol("▼",()=>geser(1),pos===secs.length-1);
-      tombol(U.half.includes(i)?"Setengah":"Penuh",()=>{U.half=U.half.includes(i)?U.half.filter(v=>v!==i):[...U.half,i];simpan()});
-      $("uiList").append(row);
+    urutan().forEach(i=>{
+      const box=document.createElement("div"),half=U.half.includes(i);
+      box.className="blok"+(half?" half":"");box.dataset.i=i;box.tabIndex=0;
+      const nama=document.createElement("span");nama.textContent=secs[i].querySelector("h2").textContent;
+      const lebar=document.createElement("button");lebar.textContent=half?"⇔ Lebarkan":"⇥⇤ Kecilkan";
+      lebar.onclick=()=>{U.half=half?U.half.filter(v=>v!==i):[...U.half,i];simpan()};
+      box.append(nama,lebar);
+      box.onpointerdown=e=>{if(e.target!==lebar)seret(e,box,i)};
+      box.onkeydown=e=>{
+        const d={ArrowUp:-1,ArrowLeft:-1,ArrowDown:1,ArrowRight:1}[e.key];if(!d)return;
+        e.preventDefault();const o=urutan(),a=o.indexOf(i),b=a+d;if(b<0||b>=o.length)return;
+        [o[a],o[b]]=[o[b],o[a]];U.order=o;simpan();$("uiList").querySelector(`[data-i="${i}"]`).focus();
+      };
+      $("uiList").append(box);
     });
+  }
+  // seret blok pada denah; tepi kiri/kanan = bersebelahan
+  function seret(e,box,i){
+    e.preventDefault();box.setPointerCapture(e.pointerId);box.classList.add("angkat");
+    let tuju=null,zona="";
+    const bersih=()=>$("uiList").querySelectorAll("[data-z]").forEach(x=>delete x.dataset.z);
+    box.onpointermove=ev=>{
+      bersih();
+      const t=document.elementFromPoint(ev.clientX,ev.clientY)?.closest(".blok");
+      tuju=t&&t!==box?t:null;
+      const d=$("ui"),r=d.getBoundingClientRect();
+      if(ev.clientY>r.bottom-50)d.scrollTop+=12;else if(ev.clientY<r.top+50)d.scrollTop-=12;
+      if(!tuju)return;
+      const q=tuju.getBoundingClientRect(),x=(ev.clientX-q.left)/q.width;
+      zona=x<.25?"kiri":x>.75?"kanan":ev.clientY<q.top+q.height/2?"atas":"bawah";
+      tuju.dataset.z=zona;
+    };
+    box.onpointerup=box.onpointercancel=ev=>{
+      box.onpointermove=box.onpointerup=box.onpointercancel=null;bersih();box.classList.remove("angkat");
+      if(!tuju||ev.type==="pointercancel")return;
+      const j=+tuju.dataset.i,o=urutan().filter(v=>v!==i);
+      o.splice(o.indexOf(j)+(zona==="kanan"||zona==="bawah"?1:0),0,i);U.order=o;
+      const half=new Set(U.half);
+      if(zona==="kiri"||zona==="kanan"){half.add(i);half.add(j)}else half.delete(i);
+      U.half=[...half];simpan();
+    };
   }
   function simpan(){
     try{localStorage.setItem("label-ui",JSON.stringify(U))}catch(e){say("Tampilan tidak bisa disimpan di browser ini.")}
@@ -3396,6 +3432,7 @@ render();
  <div id="login"><h2>Login admin</h2><p id="hint"></p><input id="pw" type="password" aria-label="Kata sandi"> <button class="main" id="masuk">Masuk</button> <span id="msg" role="status"></span></div>
  <div id="panel" hidden><h2>Pengaturan aplikasi</h2>
   <label>Judul aplikasi<input id="aTitle"></label>
+  <p><button id="uiBtn">Logo, warna & tata letak</button></p>
   <div id="aTexts"></div>
   <h2>Perbaikan kode</h2>
   <p>Ini kode yang sedang dipakai. Cadangkan dulu sebelum mengubah. Kalau aplikasi rusak, tambahkan #aman di akhir alamat lalu muat ulang.</p>
